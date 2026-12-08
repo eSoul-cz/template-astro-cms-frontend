@@ -1,8 +1,8 @@
 # Site (frontend)
 
 Static website built with Astro 7 and Tailwind 4 from the content of a headless CMS (the Laravel + Filament `backend`, its own repository).
-The build fetches the content export, the result is a `FROM scratch` image with `dist/` only, and the Komodo stack unpacks it into
-`releases/<id>/` and switches `current`. This file is about running and operating the frontend; the engineering rules are in
+The site is built by its publisher (`publisher/`, "Publisher"), a container of the Komodo stack that builds the content export
+into a new release (`releases/<id>/`, `current`) whenever the CMS publishes. This file is about running and operating the frontend; the engineering rules are in
 `docs/project_guidelines/`, the contract with the backend is `docs/contract.md` of the monorepo (`astro-cms` template) and the golden
 file in `contract/`.
 
@@ -19,6 +19,7 @@ file in `contract/`.
   `npm install --global pnpm@<version>`).
 - A committed `pnpm-lock.yaml` (`pnpm install` creates it; the image build runs `pnpm install --frozen-lockfile`).
 - Playwright browsers for the e2e checks: `pnpm exec playwright install chromium`.
+- Go 1.27 only to change the publisher (`publisher/`, "Publisher"); its image build compiles and tests it in Docker.
 
 ## Commands
 
@@ -30,7 +31,7 @@ pnpm verify                    # checks dist/: titles, canonicals, CSP, sitemap 
 pnpm eslint                    # read-only; `pnpm eslint:fix` rewrites
 pnpm format:check              # read-only; `pnpm format` rewrites
 pnpm check                     # astro check + vue-tsc --noEmit
-pnpm test                      # Vitest (Markdown renderer, llms.txt, the mobile menu island)
+pnpm test                      # Vitest (routes, Markdown renderer, llms.txt, the mobile menu island)
 pnpm fixture:check             # contract/ copy of the golden export, schema version and the fixture
 pnpm test:e2e                  # Playwright smoke, SEO and CMS specs on dist/ (desktop 1440 px and mobile 390 px)
 pnpm audit                     # known advisories (accepted ones are in pnpm-workspace.yaml with reason and date)
@@ -80,8 +81,9 @@ Values are build arguments (`.env.example` lists them); the process environment 
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `SITE_URL`                     | Canonical origin: canonical links, `og:url`, sitemap, `llms.txt`, Markdown links.                                                                 |
 | `PUBLIC_NOINDEX`               | `true` while the preview is protected: `noindex` everywhere, `robots.txt` disallows everything, no sitemap.                                       |
-| `CMS_API_URL`, `CMS_API_TOKEN` | Export endpoint of the backend (`https://admin.<domain>/cms-api/v1`) and its bearer token (a Jenkins credential, never a file in the repository). |
+| `CMS_API_URL`, `CMS_API_TOKEN` | Export endpoint (the publisher sets its gateway; Jenkins fallback: `https://admin.<domain>/cms-api/v1`) and its token (a secret, never in Git).   |
 | `CMS_SOURCE`                   | `api` or `fixture`. Unset: `api` when a token is set, else `fixture`. In CI the fixture needs `CMS_SOURCE=fixture` in the process environment.    |
+| `SITE_KEY`                     | The key of the site this frontend builds (`[a-z0-9-]`); a build of the export of another site fails. Set by the publisher's stack; unset locally. |
 
 ## Contract with the backend
 
@@ -96,25 +98,102 @@ is generated from them.
 
 ## Pages and SEO
 
-- Every page of the export is rendered by `src/pages/[...slug].astro`; `noindex` pages (a field in the backend) stay out of the sitemap, `llms.txt` and the
-  Markdown versions. The sitemap `lastmod` is the `updatedAt` of the page in the export, never the build time.
-- Markdown versions are `/index.md` and `/<slug>.md`, advertised with `<link rel="alternate" type="text/markdown">`; `llms.txt` is generated from the export.
-- Titles are at most 60 characters and descriptions 110-155 characters (checked by `e2e/seo.spec.ts`); the page image falls back to the site image of the
-  backend settings, then to `public/og-default.png` (1200x630: replace it).
+- Every page of the export is rendered by `src/pages/[...slug].astro`, in every language of the site: the default language at `/` and `/<slug>/`, the
+  others at `/<code>/` and `/<code>/<slug>/`. `src/lib/cms/routes.ts` is the one module the URLs, the menu (pages with `inMenu`), the language switcher,
+  `hreflang`, canonical links, Markdown versions, the sitemap and `llms.txt` come from.
+- `noindex` pages (a field in the backend) stay out of the sitemap, `llms.txt` and the Markdown versions. The sitemap `lastmod` is the `updatedAt` of the
+  page in the export, never the build time; a page with translations lists them as `hreflang` links and sitemap alternates (`x-default`: the default
+  language).
+- A page without a translation is shown from the default language (`fallback` in the export): the interface of its language, `lang` of the default
+  language on the content, a notice above it and a canonical link to the original. It has no Markdown version and no `hreflang`, and is not in the
+  sitemap or `llms.txt`.
+- Interface texts (menu, skip link, the fallback notice, the 404 page) are in `src/i18n/<code>.ts`, one typed file per language, listed in
+  `src/i18n/locales.ts`. A language the CMS adds needs its file first: the build fails and names it. Each language has its 404 page (`/404.html`,
+  `/<code>/404.html`); the stack's NGINX serves it under the prefix (manifest key `locales`).
+- Markdown versions are `/index.md` and `/<slug>.md` (under `/<code>/` in the other languages), advertised with `<link rel="alternate" type="text/markdown">`.
+- Titles are at most 60 characters and descriptions 110-155 characters (checked by `e2e/seo.spec.ts`); the page image falls back to the image of the
+  language's settings, then to `public/og-default.png` (1200x630: replace it).
 - The mobile menu (`src/components/MobileMenu.vue`) is the one Vue island: its links are in the server HTML, the island only folds them behind a button.
-- Forms post to the backend (`<backend>/forms/contact`, see the contract); the site has no server code.
+- Forms post to the backend (`<backend>/forms/contact`, see the contract) with the page's language as `locale`; the site has no server code.
 
 ## Delivery
 
-`Jenkinsfile`: one call of `astroPipeline` (image mode): checks on the fixture for pull requests; on the deploy branches the real export is built once,
-verified (`pnpm verify`) and tested in the browser, `esoul-guidelines check` runs in its own stage (Docker image, see "Guidelines"), then `dockerBuildMultiArch` builds the image from that exact `dist/` and `deployKomodoStack` rolls it out.
-A publish from the backend starts it with `CMS_PUBLISH_ID` and the result goes back to the backend. The `Dockerfile` is `FROM scratch` + `COPY dist/ /dist/`: no
-build stage, no build argument, no token in the image build. Rollback is redeploying the previous image. NGINX (one site definition with the backend, see the
-`astro-cms` template) serves `current` and `/_cms/` media from the backend's bind-mounted directory.
+`Jenkinsfile`: one call of `astroPipeline` in publisher mode. Every build runs the checks on the fixture (no credential) and the
+Playwright specs on that build, and `esoul-guidelines check` runs in its own stage (Docker image, see "Guidelines"). On the deploy
+branches Jenkins then builds the publisher image from `publisher/Dockerfile` with the commit as `GIT_COMMIT`, pushes it and deploys the
+Komodo stack (shape `static-publisher`); the new publisher builds the current content at start, and the stack's hook waits until that
+release is live. Publishing content never goes through Jenkins. Rollback: `rollbackStaticSite` (or the release script's `rollback`)
+for the files, the previous image for the code. NGINX serves `site/current` of the stack and `/_cms/` media from the backend's
+directory.
+
+Jenkins fallback (`CMS_BUILD_TRIGGER=jenkins` in the backend, a `static-image` stack): `mode: 'image'` in the same `Jenkinsfile`. A
+publish then starts the job with `CMS_PUBLISH_ID`, the build reads the real export with the export token, and the root `Dockerfile`
+(`FROM scratch` + `COPY dist/ /dist/`) carries the verified `dist/` to the stack.
 
 - Preview URL: _TBD_ (HTTP basic auth in the web server; the password is a Komodo variable, never in the repository).
-- Build agent address (has to be in `CMS_API_ALLOWED_IPS` of the backend): _TBD_.
 - Deliberate deviations from the design: _none yet_.
+
+## Publisher
+
+`publisher/` is the long-running container that publishes the site from the CMS in seconds, without Jenkins (ADR-0010 of
+esoul-infrastructure; the `static-publisher` stack shape on the server). Process 1 is a static Go binary that idles at a few MB
+and spawns the build only when the CMS asks for one:
+
+1. The CMS posts `POST /publishes {"publishId": <id>}` to `http://publisher-<site key>:8787` on the project network (bearer
+   `PUBLISHER_TOKEN`). Publishes that arrive during a build share the next build, so the latest content always wins.
+2. The build is `scripts/publish-build.sh <release id>`: `astro build` from the export (fetched through the publisher's gateway on
+   `127.0.0.1:8788`, which reaches the CMS container over FastCGI at `cms:9000`), `scripts/verify-dist.mjs`, then
+   `static-site-release.sh install` into `/site` (the same release layout as `deployStaticSite`). A failed step leaves `current` as
+   it is; a build over `PUBLISHER_BUILD_TIMEOUT` is killed with all its processes.
+3. The result goes to the CMS: `POST /cms-api/v1/publishes/<id>/status` with the release id and the content hash, or the end of
+   the build log on failure. The CMS's **Refresh status** asks `GET /publishes/<id>`.
+
+The publisher is process 1 of its container, with no init process: it reaps the orphans of builds itself, and it makes itself not
+dumpable, so the build (third-party code, the same user) can read neither its environment nor its memory. The build's own environment
+has neither `PUBLISHER_TOKEN` nor `CMS_CALLBACK_TOKEN`.
+
+At start the publisher builds the current content once and reports it to the CMS (`POST /cms-api/v1/publishes`, trigger `start`):
+this is how a code deploy reaches the site. A publish cut off by a restart is built again after it. The release ids are
+`r<UTC time>-<7 hex of the commit>`, and `/.well-known/release` of the site names the live one. The API is in `docs/contract.md`
+of the monorepo, "Publisher API".
+
+The image is `publisher/Dockerfile`, built from the repository root:
+`docker build -f publisher/Dockerfile --build-arg GIT_COMMIT=$(git rev-parse HEAD) .`. Its first stage runs `go vet` and
+`go test`, so it never holds untested publisher code; the image has the source and `node_modules`, never a built site or a
+secret. The stack provides the rest: `/site` (the release root), a volume at `node_modules/.astro` (the Astro cache and the
+publisher's state), `/usr/local/lib/esoul/static-site-release.sh` and the CMS's public media at `/cms-public`, all from the
+server.
+
+| Variable                             | Meaning                                                                                                                                  |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `PUBLISHER_TOKEN`                    | The CMS's bearer to the API (`CMS_SITE_<KEY>_PUBLISHER_TOKEN` of the CMS). Required.                                                     |
+| `CMS_API_TOKEN`                      | The export token, read by the build (`CMS_SITE_<KEY>_EXPORT_TOKEN` of the CMS). Required.                                                |
+| `CMS_CALLBACK_TOKEN`                 | The publisher's bearer to the CMS's callbacks (`CMS_SITE_<KEY>_CALLBACK_TOKEN`). Required. Kept from the build, as `PUBLISHER_TOKEN` is. |
+| `SITE_KEY`, `CMS_HOST`               | Set by the stack: the site's key (in every log line) and the host name the CMS sees over FastCGI.                                        |
+| `SITE_URL`, `PUBLIC_NOINDEX`         | As for any build (Configuration).                                                                                                        |
+| `PUBLISHER_BUILD_TIMEOUT`            | Default `10m`.                                                                                                                           |
+| `CMS_FASTCGI`, `CMS_SCRIPT_FILENAME` | Default `cms:9000` and `/var/www/public/index.php` (the `laravel-fpm` container).                                                        |
+| `PUBLISHER_BUILD_ON_START`           | `0` skips the build at start (tests only).                                                                                               |
+| `PUBLISHER_INCREMENTAL`              | `1` turns on incremental builds (below). Off by default.                                                                                 |
+| `PUBLISHER_FORCE_INTERVAL`           | With incremental builds: how often a forced build runs. Default `24h`.                                                                   |
+| `PUBLISHER_COMPARE_INTERVAL`         | With incremental builds: how often at most a release is compared with a forced build. Default `168h`.                                    |
+
+**Incremental builds** (ADR-0010, Decision 10) are off by default while Astro's `experimental.incrementalBuild` is experimental. Turn
+them on (`PUBLISHER_INCREMENTAL=1` in the manifest's `env`) for a site whose warm build takes more than about 5 s; small sites gain
+nothing. A page is then copied from the previous build when its cache key (`src/lib/cms/site.ts`: the digest of its export entry and
+a hash of the site, its language's settings and menu, its language links and `hreflang`) and its code are unchanged. A wrong key
+would ship a stale page without an error, so the publisher guards it:
+
+- the build at start (each code deploy) and one build every `PUBLISHER_FORCE_INTERVAL` render everything (`astro build --force`);
+- when idle, at most every `PUBLISHER_COMPARE_INTERVAL`, it builds the content of the live incremental release in full and compares
+  it with that release (`scripts/publish-build.sh --compare`). A difference is logged as an error ("the incremental release differs
+  from a forced build", for an alert in Grafana) and the next build is forced, which repairs the site. A key that changes what a page
+  renders must change `pageKey` too.
+
+Logs are JSON lines on stdout (Loki). Change the publisher with its tests: `cd publisher && go test ./...` (Go 1.27). The
+end-to-end test of the publisher runs in the CI of the templates (`e2e/astro-cms-publish/` of eSoul-cz/app-templates).
+
+Jenkins builds and deploys this image (`astroPipeline`, publisher mode; "Delivery").
 
 ## Addons
 
