@@ -6,6 +6,7 @@ import type { Alternate } from '../lib/cms/routes';
 import { loadSite } from '../lib/cms/site';
 import type { CmsPage } from '../lib/cms/schema';
 import Header from './Header.astro';
+import { AppLink } from './ui';
 
 interface Props {
     page?: CmsPage;
@@ -52,17 +53,19 @@ const languages =
         texts={texts}
     />
     <slot />
-    <footer slot="footer" class="border-t border-line bg-surface">
-        <div class="container-site flex flex-col gap-2 py-8 text-sm text-ink-2">
-            <p class="font-semibold text-ink">{settings.siteName}</p>
-            {settings.footerText && <p>{settings.footerText}</p>}
-            {
-                settings.contactEmail && (
-                    <p>
-                        <a href={`mailto:${settings.contactEmail}`}>{settings.contactEmail}</a>
-                    </p>
-                )
-            }
+    <footer slot="footer">
+        <div class="app-center">
+            <div class="app-stack" data-gap="xs">
+                <p><strong>{settings.siteName}</strong></p>
+                {settings.footerText && <p>{settings.footerText}</p>}
+                {
+                    settings.contactEmail && (
+                        <p>
+                            <AppLink href={`mailto:${settings.contactEmail}`}>{settings.contactEmail}</AppLink>
+                        </p>
+                    )
+                }
+            </div>
         </div>
     </footer>
 </BaseLayout>

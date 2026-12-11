@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
 
+import { AppButton } from './ui/vue';
+
 export interface MenuLink {
     href: string;
     label: string;
@@ -17,20 +19,17 @@ onMounted(() => {
 </script>
 
 <template>
-    <div class="md:hidden">
-        <button
-            type="button"
-            class="rounded-md border border-line px-3 py-1.5 text-sm font-semibold"
-            aria-controls="mobile-menu"
-            :aria-expanded="open"
-            @click="open = !open"
-        >
+    <div class="app-stack" data-gap="xs" data-align="start">
+        <AppButton variant="secondary" aria-controls="mobile-menu" :aria-expanded="open" @click="open = !open">
             {{ label }}
-        </button>
-        <ul id="mobile-menu" class="mt-3 flex flex-col gap-2" :hidden="hydrated && !open">
-            <li v-for="link in links" :key="link.href">
-                <a :href="link.href">{{ link.label }}</a>
-            </li>
-        </ul>
+        </AppButton>
+        <!-- The wrapper carries `hidden`: a layout primitive sets its own display, which would win over the attribute. -->
+        <div id="mobile-menu" :hidden="hydrated && !open">
+            <ul class="app-stack" data-gap="xs">
+                <li v-for="link in links" :key="link.href">
+                    <a :href="link.href">{{ link.label }}</a>
+                </li>
+            </ul>
+        </div>
     </div>
 </template>

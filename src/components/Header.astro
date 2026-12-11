@@ -4,6 +4,7 @@
 // its links are in the server HTML too, the island only folds them behind a button.
 import type { Dictionary } from '../i18n/locales';
 import type { LanguageLink, MenuLink } from '../lib/cms/routes';
+import { AppLink, AppResponsiveNav } from './ui';
 import MobileMenu from './MobileMenu.vue';
 
 interface Props {
@@ -18,35 +19,44 @@ interface Props {
 const { siteName, homeHref, links, languages, texts } = Astro.props;
 ---
 
-<header class="border-b border-line bg-bg">
-    <div class="container-site flex flex-wrap items-center justify-between gap-4 py-4">
-        <a href={homeHref} class="font-semibold text-ink no-underline">{siteName}</a>
-        <nav aria-label={texts.mainNavigation} class="hidden md:block">
-            <ul class="flex gap-6">
-                {
-                    links.map((link) => (
-                        <li>
-                            <a href={link.href}>{link.label}</a>
-                        </li>
-                    ))
-                }
-            </ul>
-        </nav>
-        <MobileMenu client:visible links={links} label={texts.menu} />
-        {
-            languages.length > 0 && (
-                <nav aria-label={texts.languages}>
-                    <ul class="flex gap-3 text-sm">
-                        {languages.map((link) => (
-                            <li>
-                                <a href={link.path} hreflang={link.locale} lang={link.locale} aria-current={link.current ? 'page' : undefined}>
-                                    {link.label}
-                                </a>
-                            </li>
-                        ))}
+<header>
+    <div class="app-center">
+        <div class="app-cluster" data-justify="between">
+            <AppLink href={homeHref}>{siteName}</AppLink>
+            <AppResponsiveNav>
+                <nav slot="desktop" aria-label={texts.mainNavigation}>
+                    <ul class="app-cluster" data-gap="m">
+                        {
+                            links.map((link) => (
+                                <li>
+                                    <AppLink href={link.href}>{link.label}</AppLink>
+                                </li>
+                            ))
+                        }
                     </ul>
                 </nav>
-            )
-        }
+                <MobileMenu slot="mobile" client:visible links={links} label={texts.menu} />
+            </AppResponsiveNav>
+            {
+                languages.length > 0 && (
+                    <nav aria-label={texts.languages}>
+                        <ul class="app-cluster">
+                            {languages.map((link) => (
+                                <li>
+                                    <AppLink
+                                        href={link.path}
+                                        hreflang={link.locale}
+                                        lang={link.locale}
+                                        aria-current={link.current ? 'page' : undefined}
+                                    >
+                                        {link.label}
+                                    </AppLink>
+                                </li>
+                            ))}
+                        </ul>
+                    </nav>
+                )
+            }
+        </div>
     </div>
 </header>

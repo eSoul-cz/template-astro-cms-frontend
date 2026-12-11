@@ -15,40 +15,31 @@ const paragraphs = (body: string) =>
         .filter(Boolean);
 ---
 
-<div class="flex flex-col gap-6">
+<div class="app-stack" data-gap="l">
     {
         blocks.map((block) => {
             if (block.type === 'heading') {
-                return block.level === 2 ? (
-                    <h2 class="text-2xl font-bold" lang={block.lang}>
-                        {block.text}
-                    </h2>
-                ) : (
-                    <h3 class="text-xl font-semibold" lang={block.lang}>
-                        {block.text}
-                    </h3>
-                );
+                return block.level === 2 ? <h2 lang={block.lang}>{block.text}</h2> : <h3 lang={block.lang}>{block.text}</h3>;
             }
             if (block.type === 'text') {
                 return (
-                    <div class="flex flex-col gap-4 text-ink-2" lang={block.lang}>
+                    <div class="app-stack" lang={block.lang}>
                         {paragraphs(block.body).map((paragraph) => (
-                            <p class="whitespace-pre-line">{paragraph}</p>
+                            <p>{paragraph}</p>
                         ))}
                     </div>
                 );
             }
             return (
-                <figure class="flex flex-col gap-2" lang={block.lang}>
+                <figure class="app-stack" data-gap="xs" lang={block.lang}>
                     <img
                         src={block.image.url}
                         alt={block.alt}
                         width={block.image.width ?? undefined}
                         height={block.image.height ?? undefined}
                         loading="lazy"
-                        class="h-auto max-w-full rounded-md"
                     />
-                    {block.caption && <figcaption class="text-sm text-ink-2">{block.caption}</figcaption>}
+                    {block.caption && <figcaption>{block.caption}</figcaption>}
                 </figure>
             );
         })
