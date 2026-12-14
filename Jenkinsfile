@@ -11,8 +11,9 @@
 // CMS_PUBLISH_ID, the build reads the export with the export token, the root `Dockerfile` (FROM scratch) carries the verified dist/
 // to a `static-image` stack). `releaseEnv`, `credentials` and `cms` serve only that mode; the publisher mode leaves them unused.
 //
-// Replace the example values. Credentials (Jenkins): `scaleway_secret_key`, `komodo_deploy_api_key`, `komodo_deploy_api_secret`; the
-// two Secret Text credentials of the CMS (export and callback token) only for the fallback.
+// Replace the example values. Credentials (Jenkins): `scaleway_secret_key`; the job's own Komodo key `komodo-deploy-<repository>` in
+// the job's folder (Username with password: the API key and secret of a non-admin Komodo service user `jenkins-<repository>` that may
+// only Execute this stack); the two Secret Text credentials of the CMS (export and callback token) only for the fallback.
 @Library(['dockerHelpers', 'testing', 'deploy', 'pipelines']) _
 
 astroPipeline(
@@ -20,6 +21,7 @@ astroPipeline(
     // The publisher image of the site and the Komodo stack that runs it.
     image: 'example-project-web',
     stack: 'example-project-web',
+    komodoCredentialsId: 'komodo-deploy-example-project',
     nodeImage: 'node:26',
     env: [
         // Canonical origin of the site.
